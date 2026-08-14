@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "MIRROR"
+description = "A personal recovery tracking app that establishes a cognitive baseline, measures day-to-day changes, and shows how signals recover over time without presenting a diagnosis."
+version = "1.0.0"
+id = "artifacts/mirror-app"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 24919
+
+[services.development]
+run = "pnpm --filter @workspace/mirror-app run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/mirror-app", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/mirror-app/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "24919"
+BASE_PATH = "/"
