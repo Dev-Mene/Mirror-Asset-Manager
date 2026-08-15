@@ -1,0 +1,455 @@
+Yes — but with an important distinction.
+
+The tests are good prototype tests, but I would not call them clinically validated concussion tests. And there are a couple I would change before you submit because right now the app sometimes gives the tests more clinical authority than the implementation really deserves.
+
+I inspected the actual test code in the ZIP, not just the descriptions.
+
+🧠 The cognitive battery: actually pretty good
+
+Your three-part battery is:
+
+1. Digit Span
+
+
+2. Word Recognition
+
+
+3. Spatial Span / Corsi-style task
+
+
+
+That is a genuinely sensible combination.
+
+1. Digit Span — 8/10
+
+This is probably your strongest cognitive test.
+
+You:
+
+start at span 3
+
+increase difficulty by one
+
+require exact sequence reproduction
+
+allow a retry at the same span
+
+stop after two misses
+
+record maximum span
+
+
+That's a reasonable working-memory task.
+
+The problem is the final conversion:
+
+> ((finalSpan - 3) / 6) * 100
+
+
+
+You're turning a raw span into a 0–100 score based on an arbitrary assumed range of 3–9.
+
+That's not inherently terrible for MIRROR's internal engine, because you're ultimately comparing the person against themselves.
+
+But I would not describe that 0–100 number as a clinical score.
+
+What I'd change
+
+Store:
+
+> maximum correct span = 6
+
+
+
+rather than primarily thinking:
+
+> score = 50/100
+
+
+
+Then MIRROR can baseline the raw value.
+
+That's much cleaner.
+
+
+---
+
+2. Word Recognition — 7/10
+
+The underlying idea is good.
+
+Six studied words → recognition among six distractors.
+
+That's a legitimate memory paradigm.
+
+But there's a weakness:
+
+Your scoring is recognition accuracy across all 12 words.
+
+So someone can get:
+
+6/6 targets
+
+but accidentally select 3 distractors
+
+
+and their score drops.
+
+That's actually not necessarily bad — false positives are meaningful.
+
+But the test is only one very short recognition trial.
+
+And because you generate random words each time, you're testing a slightly different stimulus set every session.
+
+That's okay for a prototype, but it creates measurement noise.
+
+More importantly, your wording says:
+
+> "This tests short-term verbal memory encoding and retrieval"
+
+
+
+I'd soften that.
+
+It's testing verbal recognition memory, not comprehensive memory.
+
+I'd keep it.
+
+Just call it:
+
+> Verbal recognition
+
+
+
+rather than implying it's a validated clinical memory test.
+
+
+---
+
+3. Corsi / Spatial Span — 8.5/10 conceptually
+
+This one I actually really like.
+
+You have:
+
+9 spatial cells
+
+and sequences that increase from 3 upward.
+
+The person watches the sequence and reproduces it.
+
+That's a reasonable implementation of a Corsi-style visuospatial working-memory task.
+
+And this is where MIRROR's multi-domain idea gets genuinely interesting.
+
+You can have:
+
+> Digit span → relatively normal
+Word recognition → relatively normal
+Spatial span → substantially below personal baseline
+
+
+
+That's much more informative than:
+
+> "Cognition score: 62."
+
+
+
+So keep this.
+
+
+---
+
+⚡ Reaction time — this is the one I'd change
+
+The basic test is good.
+
+Five unpredictable visual-response trials is completely reasonable for a simple reaction-time prototype.
+
+But you're doing:
+
+> 5 trials → discard fastest → discard slowest → average remaining 3
+
+
+
+And you describe those extremes as:
+
+> "motor-noise outliers"
+
+
+
+That's the part I don't love.
+
+With only five observations, throwing away two means you're basing the result on three trials.
+
+That's a lot of information discarded.
+
+And the fastest response isn't necessarily an "outlier."
+
+It might simply be a genuinely fast response.
+
+I'd change this to:
+
+7–10 trials
+
+Then use either:
+
+median reaction time, or
+
+trimmed mean with more trials.
+
+
+I'd personally use 7 trials + median for MIRROR.
+
+That gives you:
+
+> 7 observations → one robust central estimate
+
+
+
+without having to make a big claim about which responses are "noise."
+
+Current score:
+
+7/10
+
+With 7–10 trials:
+
+8.5/10
+
+
+---
+
+❤️ The pulse test is the weak one
+
+This is the one I'd be most cautious about.
+
+You're asking someone to:
+
+> feel their pulse manually → tap every heartbeat → calculate BPM + SDNN
+
+
+
+The BPM can be a rough estimate.
+
+But the "HRV" calculation is much more questionable.
+
+You're essentially calculating the standard deviation of manually recorded beat-to-beat intervals.
+
+That is not equivalent to properly measured clinical HRV.
+
+You actually acknowledge this in the app:
+
+> "prototype signal, not clinical HRV"
+
+
+
+GOOD.
+
+Keep that disclaimer.
+
+But I'd go even further.
+
+Don't call the metric:
+
+> HRV
+
+
+
+in the main UI.
+
+Call it:
+
+> Pulse variability (proxy)
+
+
+
+You already use that wording in some places.
+
+That's much safer.
+
+Current:
+
+4.5/10 as a physiological measurement
+
+7/10 as a prototype interaction
+
+And honestly, because your system doesn't need pulse variability to demonstrate its core innovation, I wouldn't let this become a major selling point.
+
+
+---
+
+😴 Sleep — simple but appropriate
+
+The sleep test is basically:
+
+> "How many hours did you sleep?"
+
+
+
+That's not a test.
+
+It's a self-report measurement.
+
+And that's completely fine.
+
+In fact, I like that MIRROR doesn't pretend otherwise.
+
+Your code labels wellbeing as:
+
+> "Self-reported, not measured"
+
+
+
+and sleep is similarly framed as self-reported.
+
+That's responsible.
+
+Score: 8/10 for its intended purpose
+
+Don't make it more complicated.
+
+
+---
+
+🧠 And here's the really important thing
+
+I think you're slightly overthinking whether each individual test needs to be amazing.
+
+MIRROR's innovation isn't any single test.
+
+It's the relationship between them.
+
+Imagine this:
+
+Day 1–4
+
+Baseline:
+
+Signal	Baseline
+
+Reaction	300 ms
+Digit span	6
+Recognition	92%
+Spatial span	6
+Sleep	7.3 h
+Symptoms	minimal
+
+
+Then after an event:
+
+Signal	Today
+
+Reaction	420 ms
+Digit span	5
+Recognition	75%
+Spatial span	3
+Sleep	5.2 h
+Symptoms	elevated
+
+
+Then three days later:
+
+Signal	Today
+
+Reaction	330 ms
+Digit span	6
+Recognition	88%
+Spatial span	4
+Sleep	6.8 h
+Symptoms	improving
+
+
+THAT is the MIRROR product.
+
+The tests are the sensors.
+
+The actual innovation is what you do with their trajectories.
+
+
+---
+
+One thing I'd definitely change in the app's language
+
+Right now you have comments such as:
+
+> "three clinically-grounded subtests"
+
+
+
+and:
+
+> "same principle behind standard clinical digit-span testing"
+
+
+
+and:
+
+> "the same principle ImPACT's word module uses"
+
+
+
+Those aren't necessarily false, but they raise the bar for what judges may expect.
+
+I'd change the positioning to:
+
+> "Three established cognitive-task paradigms adapted for personal-baseline tracking."
+
+
+
+That's much harder to attack.
+
+Because you're not claiming:
+
+> "MIRROR administers a validated concussion battery."
+
+
+
+You're saying:
+
+> "MIRROR uses familiar cognitive paradigms to detect changes relative to an individual's own baseline."
+
+
+
+That's your actual strength.
+
+
+---
+
+My ranking of the tests
+
+Test	Keep?	Current quality
+
+🧠 Digit Span	YES	8/10
+🧩 Spatial/Corsi	YES	8.5/10
+📝 Word Recognition	YES	7/10
+⚡ Reaction Time	YES, tweak	7/10
+😴 Sleep	YES	8/10 as self-report
+❤️ Manual pulse	De-emphasize	4.5/10 measurement
+📝 Symptoms	Absolutely	9/10 for self-report
+
+
+If I were you, my immediate changes would be:
+
+1. Reaction time → 7 trials + median.
+
+2. Rename HRV → "Pulse variability (proxy)" everywhere.
+
+3. Baseline the raw cognitive measurements rather than treating your arbitrary 0–100 transformations as meaningful clinical scores.
+
+4. Change "clinically-grounded subtests" → "established cognitive-task paradigms."
+
+5. Keep the three cognitive tests. Don't replace them.
+
+And honestly? The cognitive battery is good enough for the hackathon. I would spend my time improving the measurement methodology and wording, not hunting for fancier tests.
+
+The biggest danger isn't that a judge says "digit span isn't good."
+
+It's a medically knowledgeable judge saying:
+
+> "This is presenting itself as more clinically valid than the underlying measurements justify."
+
+
+
+If we eliminate that criticism, MIRROR becomes much harder to poke holes in.
