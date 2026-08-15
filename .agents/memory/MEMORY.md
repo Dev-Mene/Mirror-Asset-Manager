@@ -1,0 +1,1 @@
+- [Hack for Humanity positioning](mirror-humanity.md) — lead with human support, privacy, explainability, and consentful handoff rather than more dashboard density.

@@ -1,7 +1,7 @@
 // @ts-nocheck
 import React, { useState, useRef, useMemo, useEffect } from "react";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from "recharts";
-import { Activity, Brain, Moon, Heart, X, ChevronRight, RotateCcw, Sparkles, AlertTriangle, PlayCircle, Volume2, VolumeX, Check, Menu, PauseCircle, Clock } from "lucide-react";
+import { Activity, Brain, Moon, Heart, X, ChevronRight, RotateCcw, Sparkles, AlertTriangle, PlayCircle, Volume2, VolumeX, Check, Menu, PauseCircle, Clock, Copy, Download, ShieldCheck, Trash2 } from "lucide-react";
 
 // ---------- Audio & haptic cues ----------
 // Short synthesized tones via Web Audio — no audio files, so nothing to fetch
@@ -277,6 +277,94 @@ function plainConvergenceSummary(convergence, persistent) {
   const who = persistent ? SIGNAL_META[persistent.zKey]?.label ?? "One signal" : "A signal";
   if (convergence.deviatingCount === 1) return `${who} changed on its own today — nothing else moved with it.`;
   return `${who} and ${convergence.deviatingCount - 1} other signal${convergence.deviatingCount - 1 > 1 ? "s" : ""} changed together today.`;
+}
+
+function buildNextStep(latest, hasBaseline, trendDirection, convergence) {
+  if (!latest) return null;
+  const symptomTotal = latest.symptomTotal ?? 0;
+
+  if (latest.status?.label === "SIGNIFICANT DEVIATION" || symptomTotal >= 18) {
+    return {
+      tone: "alert",
+      title: "Pause and bring in human support",
+      body: "Several readings are substantially different from your usual range. Reduce demanding activity and consider contacting a qualified clinician or trusted person today.",
+      action: "Recheck only when you feel ready — MIRROR cannot determine whether you are safe to return to activity.",
+    };
+  }
+  if (trendDirection === "worsening") {
+    return {
+      tone: "caution",
+      title: "Lower today's load",
+      body: "Your recent pattern is moving further from your usual range. Keep the next block of activity gentle and avoid stacking demanding tasks.",
+      action: "Rest, hydrate, and check in again later or tomorrow if symptoms continue.",
+    };
+  }
+  if (!hasBaseline) {
+    return {
+      tone: "steady",
+      title: "Keep building your personal baseline",
+      body: `MIRROR has ${Math.min(4, latest.day)} of 4 calibration sessions. A few consistent check-ins will make future changes easier to interpret.`,
+      action: "Use the quick check-in when you can, without trying to perform differently for the test.",
+    };
+  }
+  if (latest.status?.label === "DEVIATING" || convergence?.deviatingCount >= 2) {
+    return {
+      tone: "caution",
+      title: "Pace yourself, then recheck",
+      body: "Some signals are outside your usual range today. Treat this as a reason to be gentler with your workload, not as a diagnosis.",
+      action: "Choose one lower-demand activity and see whether your next check-in moves closer to baseline.",
+    };
+  }
+  return {
+    tone: "steady",
+    title: "Keep your usual rhythm",
+    body: "Today's readings are close to your personal range. Continue with your normal pacing and pay attention to how you feel.",
+    action: "MIRROR works best as a pattern over time — a single check-in should not make decisions for you.",
+  };
+}
+
+function buildRecoverySummary({ latest, historySessions, hasBaseline, redFlagEvents }) {
+  if (!latest) return "";
+  const trend = historySessions.length >= 2 ? buildCounterfactual(historySessions, 1).trendDirection : "not enough sessions";
+  const lines = [
+    "MIRROR — PERSONAL RECOVERY SUMMARY",
+    "Measured against the user's own baseline, not a population norm.",
+    "",
+    `Sessions covered: Day ${historySessions[0]?.day ?? latest.day} to Day ${latest.day} (${historySessions.length} logged)`,
+    `Current reading: ${latest.status?.label ?? "CALIBRATING"}${hasBaseline ? ` · ${latest.maxAbsZ.toFixed(1)}σ from personal baseline` : ""}`,
+    `Recent direction: ${trend}`,
+    `Baseline: ${hasBaseline ? "Established after 4 sessions" : "Still calibrating"}`,
+  ];
+
+  if (hasBaseline) {
+    const highlights = Object.entries(SIGNAL_META)
+      .map(([zKey, meta]) => ({ meta, z: latest[zKey] ?? 0 }))
+      .sort((a, b) => Math.abs(b.z) - Math.abs(a.z))
+      .slice(0, 3);
+    lines.push("", "Largest current changes:");
+    highlights.forEach(({ meta, z }) => {
+      lines.push(`- ${meta.label}: ${z >= 0 ? "+" : ""}${z.toFixed(1)}σ from baseline`);
+    });
+  }
+
+  if (latest.symptomTotal !== undefined) {
+    lines.push("", `Self-reported symptoms: ${latest.symptomTotal}/${SYMPTOM_MAX}`);
+  }
+  if (redFlagEvents.length > 0) {
+    lines.push("", `Safety flags logged: ${redFlagEvents.length}`);
+    redFlagEvents.forEach((event, index) => {
+      lines.push(`- Safety event ${index + 1} around Day ${event.day}: ${event.items.join(", ")}`);
+    });
+  } else {
+    lines.push("", "Safety flags logged: none");
+  }
+
+  lines.push(
+    "",
+    "This summary is a communication aid, not a diagnosis or medical clearance.",
+    "Significant or worsening changes should be discussed with a qualified clinician.",
+  );
+  return lines.join("\n");
 }
 
 // The twin's headline state isn't just current magnitude — it factors in direction.
@@ -1751,6 +1839,142 @@ function MirrorStateCard({ latest, day, hasBaseline, enrichedSessions, convergen
   );
 }
 
+function NextStepCard({ latest, hasBaseline, enrichedSessions, convergence }) {
+  const trendDirection = enrichedSessions.length >= 2
+    ? buildCounterfactual(enrichedSessions, 1).trendDirection
+    : undefined;
+  const nextStep = buildNextStep(latest, hasBaseline, trendDirection, convergence);
+  if (!nextStep) return null;
+
+  return (
+    <div className={`next-step-card next-step-${nextStep.tone}`}>
+      <div className="next-step-icon">
+        {nextStep.tone === "alert" ? <AlertTriangle size={17} /> : <ShieldCheck size={17} />}
+      </div>
+      <div className="next-step-content">
+        <div className="next-step-eyebrow">TODAY'S NEXT STEP</div>
+        <h3>{nextStep.title}</h3>
+        <p>{nextStep.body}</p>
+        <p className="next-step-action">{nextStep.action}</p>
+      </div>
+    </div>
+  );
+}
+
+function ShareSummaryCard({ summary }) {
+  const [shareState, setShareState] = useState("idle");
+
+  const download = () => {
+    try {
+      const blob = new Blob([summary], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "mirror-recovery-summary.txt";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      setShareState("downloaded");
+    } catch (error) {
+      setShareState("error");
+    }
+  };
+
+  const copy = async () => {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
+      await navigator.clipboard.writeText(summary);
+      setShareState("copied");
+    } catch (error) {
+      setShareState("error");
+    }
+  };
+
+  return (
+    <div className="share-summary-card">
+      <div className="share-summary-head">
+        <div>
+          <div className="share-summary-title">SHAREABLE RECOVERY SUMMARY</div>
+          <p className="share-summary-sub">A communication aid for a clinician, caregiver, coach, or trusted person.</p>
+        </div>
+        <Download size={17} className="share-summary-icon" />
+      </div>
+      <p className="share-summary-privacy">
+        Only your measured trends and safety events are included. Written notes are never added automatically.
+      </p>
+      <div className="share-summary-actions">
+        <button className="btn btn-primary" onClick={download}>
+          <Download size={14} /> Download .txt
+        </button>
+        <button className="btn btn-ghost" onClick={copy}>
+          <Copy size={14} /> Copy summary
+        </button>
+      </div>
+      {shareState === "copied" && <p className="share-summary-status success"><Check size={13} /> Copied to clipboard. Share only with someone you trust.</p>}
+      {shareState === "downloaded" && <p className="share-summary-status success"><Check size={13} /> Downloaded to this device.</p>}
+      {shareState === "error" && <p className="share-summary-status error">Sharing was blocked by this browser. Try Download .txt instead.</p>}
+    </div>
+  );
+}
+
+function DataPrivacyModal({ onClose, onReset }) {
+  const [confirming, setConfirming] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  return (
+    <div className="privacy-backdrop" onClick={onClose}>
+      <div
+        className="privacy-card"
+        onClick={(event) => event.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="privacy-title"
+      >
+        <div className="privacy-head">
+          <div className="privacy-title-row">
+            <ShieldCheck size={18} />
+            <h2 id="privacy-title">Data &amp; privacy</h2>
+          </div>
+          <button className="privacy-close" onClick={onClose} aria-label="Close data and privacy panel">
+            <X size={16} />
+          </button>
+        </div>
+        <p className="privacy-lede">MIRROR is designed to support reflection without turning recovery into surveillance.</p>
+        <div className="privacy-list">
+          <div><Check size={14} /><span>Your check-in history is stored locally in this browser.</span></div>
+          <div><Check size={14} /><span>Nothing is shared automatically with a clinician, employer, school, or caregiver.</span></div>
+          <div><Check size={14} /><span>Written notes stay on this device unless you explicitly choose the reflection feature.</span></div>
+          <div><Check size={14} /><span>Use the summary controls only when you choose to share something with someone you trust.</span></div>
+        </div>
+        <div className="privacy-delete">
+          {!confirming ? (
+            <button className="btn btn-danger" onClick={() => setConfirming(true)}>
+              <Trash2 size={14} /> Delete all local data
+            </button>
+          ) : (
+            <div className="privacy-confirm">
+              <p>This permanently clears your saved sessions and unfinished check-in from this browser.</p>
+              <div>
+                <button className="btn btn-danger" onClick={onReset}><Trash2 size={14} /> Confirm delete</button>
+                <button className="btn btn-ghost" onClick={() => setConfirming(false)}>Keep my data</button>
+              </div>
+            </div>
+          )}
+        </div>
+        <p className="privacy-footnote">MIRROR is a prototype and not a diagnostic tool. Removing local data cannot undo anything you have already chosen to share outside the app.</p>
+      </div>
+    </div>
+  );
+}
+
 // ---------- Timeline scrubber ----------
 // Lets a judge (or the user) step back through past sessions to see how the
 // dashboard read at that point in time, rather than only ever showing "now."
@@ -2092,6 +2316,7 @@ export default function MirrorApp() {
   const [redFlagIntent, setRedFlagIntent] = useState("standalone"); // "standalone", "start-session"
   const [redFlagEvents, setRedFlagEvents] = useState([]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
 
   const modeSteps = ASSESSMENT_MODES[assessMode].steps;
 
@@ -2193,6 +2418,13 @@ export default function MirrorApp() {
     ? computeConvergence(Object.keys(SIGNAL_META).map(k => latest[k]))
     : null;
 
+  const recoverySummary = useMemo(
+    () => latest
+      ? buildRecoverySummary({ latest, historySessions: sessionsUpToView, hasBaseline, redFlagEvents })
+      : "",
+    [latest, sessionsUpToView, hasBaseline, redFlagEvents],
+  );
+
   // Jump the scrubber to a given session index and open its full day-snapshot inspector.
   const inspectDay = (idx, sourceArray) => {
     const arr = sourceArray || enrichedSessions;
@@ -2290,8 +2522,9 @@ export default function MirrorApp() {
 
   const reset = () => {
     setSessions([]); setDay(0); setViewedIndex(null); setInspector(null);
-    setDraft({}); setSessionInProgress(false); setScreen("welcome");
+    setDraft({}); setSessionInProgress(false); setScreen("welcome"); setRedFlagEvents([]);
     clearStoredState();
+    setPrivacyOpen(false);
   };
 
   return (
@@ -2334,6 +2567,13 @@ export default function MirrorApp() {
               title="Dims brightness and turns off glow/flash effects"
             >
               <Moon size={13} /> {photoMode ? "Photophobia mode: on" : "Photophobia mode"}
+            </button>
+            <button
+              className="header-toggle privacy-toggle"
+              onClick={() => { setMobileMenuOpen(false); setPrivacyOpen(true); }}
+              title="Review local data storage and sharing controls"
+            >
+              <ShieldCheck size={13} /> Data &amp; privacy
             </button>
           </div>
         </div>
@@ -2451,6 +2691,15 @@ export default function MirrorApp() {
             />
           )}
 
+          {latest && (
+            <NextStepCard
+              latest={latest}
+              hasBaseline={hasBaseline}
+              enrichedSessions={sessionsUpToView}
+              convergence={convergence}
+            />
+          )}
+
           {redFlagEvents.length > 0 && (
             <div className="safety-log-card">
               <span className="safety-log-title">SAFETY FLAGS LOGGED</span>
@@ -2514,6 +2763,8 @@ export default function MirrorApp() {
           )}
 
           {sessionsUpToView.length >= 1 && <ReflectionPanel sessions={sessionsUpToView} />}
+
+          {recoverySummary && <ShareSummaryCard summary={recoverySummary} />}
 
           {sessions.length >= 2 && (
             <TimelineScrubber enrichedSessions={enrichedSessions} viewedIndex={effectiveIndex} onScrub={setViewedIndex} />
@@ -2619,6 +2870,7 @@ export default function MirrorApp() {
           onAcknowledge={acknowledgeRedFlag}
         />
       )}
+      {privacyOpen && <DataPrivacyModal onClose={() => setPrivacyOpen(false)} onReset={reset} />}
     </div>
   );
 }
@@ -3221,6 +3473,50 @@ const css = `
 .inspector-day-row-chevron { color: #3A4552; }
 .inspector-footnote { font-size: 10.5px; color: #4B5563; border-top: 1px solid #1D2530; padding-top: 10px; margin: 4px 0 0; }
 
+.next-step-card { display: flex; gap: 12px; align-items: flex-start; border: 1px solid; border-radius: 12px; padding: 16px 18px; margin-bottom: 20px; }
+.next-step-steady { background: rgba(45,212,191,0.06); border-color: rgba(45,212,191,0.28); color: #2DD4BF; }
+.next-step-caution { background: rgba(245,166,35,0.07); border-color: rgba(245,166,35,0.32); color: #F5A623; }
+.next-step-alert { background: rgba(242,84,91,0.08); border-color: rgba(242,84,91,0.34); color: #F2545B; }
+.next-step-icon { display: flex; flex-shrink: 0; margin-top: 2px; }
+.next-step-content { min-width: 0; }
+.next-step-eyebrow { font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.1em; margin-bottom: 5px; }
+.next-step-content h3 { font-family: 'Space Grotesk', sans-serif; font-size: 16px; margin: 0 0 5px; color: #E8EDF2; }
+.next-step-content p { font-size: 12.5px; line-height: 1.5; color: #C4CCD6; margin: 0; }
+.next-step-action { margin-top: 8px !important; color: #9AA5B1 !important; }
+
+.share-summary-card { background: #12181F; border: 1px solid #1D2530; border-radius: 12px; padding: 18px; margin-bottom: 20px; }
+.share-summary-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.share-summary-title { font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.1em; color: #2DD4BF; }
+.share-summary-sub { font-size: 12.5px; color: #C4CCD6; line-height: 1.5; margin: 5px 0 0; }
+.share-summary-icon { color: #2DD4BF; flex-shrink: 0; }
+.share-summary-privacy { font-size: 11px; color: #6B7785; line-height: 1.5; border-top: 1px solid #1D2530; border-bottom: 1px solid #1D2530; padding: 10px 0; margin: 14px 0; }
+.share-summary-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.share-summary-actions .btn { font-size: 12.5px; }
+.share-summary-status { display: flex; align-items: center; gap: 5px; font-size: 11.5px; line-height: 1.5; margin: 10px 0 0; }
+.share-summary-status.success { color: #2DD4BF; }
+.share-summary-status.error { color: #F5A623; }
+
+.privacy-backdrop { position: fixed; inset: 0; z-index: 100; background: rgba(6,9,12,0.8); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 20px; animation: fadeIn 0.2s ease; }
+.privacy-card { width: 100%; max-width: 440px; max-height: 88vh; overflow-y: auto; background: #10151B; border: 1px solid #2DD4BF; border-radius: 16px; padding: 22px; box-shadow: 0 20px 60px rgba(0,0,0,0.55), 0 0 0 1px rgba(45,212,191,0.08); animation: modalIn 0.3s cubic-bezier(0.16,1,0.3,1); }
+.privacy-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.privacy-title-row { display: flex; align-items: center; gap: 8px; color: #2DD4BF; }
+.privacy-title-row h2 { font-family: 'Space Grotesk', sans-serif; color: #E8EDF2; font-size: 18px; margin: 0; }
+.privacy-close { background: transparent; border: 1px solid #1D2530; color: #9AA5B1; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.privacy-close:hover { border-color: #2DD4BF; color: #E8EDF2; }
+.privacy-close:focus-visible, .btn-danger:focus-visible { outline: 2px solid #2DD4BF; outline-offset: 2px; }
+.privacy-lede { font-size: 13.5px; line-height: 1.5; color: #C4CCD6; margin: 16px 0; }
+.privacy-list { display: flex; flex-direction: column; gap: 12px; border-top: 1px solid #1D2530; border-bottom: 1px solid #1D2530; padding: 15px 0; }
+.privacy-list div { display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; line-height: 1.45; color: #C4CCD6; }
+.privacy-list svg { color: #2DD4BF; flex-shrink: 0; margin-top: 1px; }
+.privacy-delete { padding-top: 16px; }
+.btn-danger { background: transparent; border: 1px solid rgba(242,84,91,0.5); color: #F2545B; }
+.btn-danger:hover { background: rgba(242,84,91,0.1); border-color: #F2545B; }
+.privacy-confirm { background: rgba(242,84,91,0.06); border: 1px solid rgba(242,84,91,0.28); border-radius: 10px; padding: 12px; }
+.privacy-confirm p { color: #E8B0B3; font-size: 12px; line-height: 1.5; margin: 0 0 10px; }
+.privacy-confirm > div { display: flex; gap: 8px; flex-wrap: wrap; }
+.privacy-confirm .btn { font-size: 12px; }
+.privacy-footnote { font-size: 10.5px; color: #6B7785; line-height: 1.5; border-top: 1px solid #1D2530; padding-top: 12px; margin: 16px 0 0; }
+
 .header-actions { display: flex; gap: 8px; margin-left: auto; flex-wrap: wrap; }
 .header-toggle { display: flex; align-items: center; gap: 5px; background: transparent; border: 1px solid #1D2530; color: #6B7785; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; padding: 6px 10px; border-radius: 20px; cursor: pointer; transition: all 0.15s ease; }
 .header-toggle:hover { border-color: #2DD4BF; color: #E8EDF2; }
@@ -3307,6 +3603,7 @@ const css = `
   .header-controls.open { display: flex; }
   .header-actions { margin-left: 0; width: 100%; }
   .header-toggle { width: 100%; justify-content: flex-start; }
+  .privacy-card { padding: 18px; }
 }
 
 @media (max-width: 480px) {
