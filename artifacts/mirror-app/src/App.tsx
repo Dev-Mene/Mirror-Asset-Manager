@@ -160,7 +160,7 @@ function timelineTextSummary(enrichedSessions) {
 // disagree — e.g. reaction time normalizing while visuospatial memory lags.
 const DOMAINS = {
   cognition: { label: "Cognition", sub: "reaction · working memory · recall", keys: ["zRt", "zDigit", "zWord", "zCorsi"], icon: Brain },
-  cardiac: { label: "Cardiac", sub: "heart rate · pulse variability", keys: ["zHr", "zHrv"], icon: Heart },
+  cardiac: { label: "Cardiac", sub: "heart rate · pulse variability (proxy)", keys: ["zHr", "zHrv"], icon: Heart },
   sleep: { label: "Sleep", sub: "duration vs. your norm", keys: ["zSleep"], icon: Moon },
   wellbeing: { label: "Wellbeing", sub: "mood · energy, self-reported", keys: ["zMood", "zEnergy"], icon: Sparkles },
 };
@@ -176,24 +176,24 @@ const SIGNAL_META = {
     what: "How quickly you respond to an unpredictable visual cue — a direct read on processing speed and attention. Higher than your baseline is the concerning direction.",
   },
   zDigit: {
-    key: "digitSpanScore", label: "Digit span", unit: "", icon: Brain, domain: "cognition",
-    what: "Verbal working memory — how many digits you can hold and repeat back in order, the same principle behind WAIS-style digit span testing. Lower than your baseline is the concerning direction.",
+    key: "digitSpan", label: "Digit span", unit: " digits", icon: Brain, domain: "cognition",
+    what: "Verbal working memory — the maximum number of digits you can hold and repeat back in order. MIRROR tracks this raw span against your own baseline; lower than your baseline is the concerning direction.",
   },
   zWord: {
-    key: "wordRecallScore", label: "Word recognition", unit: "%", icon: Brain, domain: "cognition",
-    what: "Short-term verbal memory — recognizing which words you studied moments earlier out of a longer list. Lower than your baseline is the concerning direction.",
+    key: "wordRecognitionAccuracy", label: "Word recognition", unit: "%", icon: Brain, domain: "cognition",
+    what: "Verbal recognition memory — recognizing which words you studied moments earlier out of a longer list. Accuracy is tracked against your own baseline; lower than your baseline is the concerning direction.",
   },
   zCorsi: {
-    key: "corsiScore", label: "Spatial span", unit: "", icon: Brain, domain: "cognition",
-    what: "Visuospatial working memory — repeating a spatial sequence back in order, independent of language. Lower than your baseline is the concerning direction.",
+    key: "spatialSpan", label: "Spatial span", unit: " cells", icon: Brain, domain: "cognition",
+    what: "Visuospatial working memory — the maximum number of spatial cells you can repeat back in order, independent of language. MIRROR tracks this raw span against your own baseline; lower than your baseline is the concerning direction.",
   },
   zHr: {
     key: "heartRateBpm", label: "Heart rate", unit: " bpm", icon: Heart, domain: "cardiac",
     what: "Resting heart rate. Elevated relative to your own norm can reflect autonomic stress, illness, or poor recovery. Higher than your baseline is the concerning direction.",
   },
   zHrv: {
-    key: "hrvMs", label: "Pulse variability", unit: " ms", icon: Heart, domain: "cardiac",
-    what: "A tap-timed proxy for heart rate variability. Lower variability generally tracks with higher sympathetic (stress) load. This is a prototype signal, not clinical HRV — lower than your baseline is the concerning direction.",
+    key: "hrvMs", label: "Pulse variability (proxy)", unit: " ms", icon: Heart, domain: "cardiac",
+    what: "A tap-timed proxy for beat-to-beat variability. It is a prototype signal, not clinical HRV; lower than your baseline is the concerning direction.",
   },
   zSleep: {
     key: "sleepHours", label: "Sleep", unit: "h", icon: Moon, domain: "sleep",
@@ -469,8 +469,8 @@ function buildDaySnapshotInspection(session, historySessions) {
 // ---------- Assessment framing ----------
 // Every timed test gets the same three-part frame — what it measures, roughly
 // how long it takes, and a comfort tip — followed by the same completion
-// confirmation. Repeating one consistent pattern is what makes the battery read
-// as a deliberate clinical instrument rather than a set of unrelated mini-games.
+// confirmation. The framing describes established task paradigms without
+// presenting this prototype as a validated clinical battery.
 function AssessmentIntro({ title, duration, what, tip, onBegin }) {
   return (
     <div className="assess-intro">
@@ -495,24 +495,14 @@ function AssessmentComplete({ label }) {
 }
 
 // ---------- Reaction Time Test ----------
-// A single tap has enormous trial-to-trial variance from motor noise alone —
-// one mistimed tap could read as a multi-sigma "deviation" with nothing to do
-// with concussion. So this runs RT_TRIALS taps, then discards the fastest and
-// slowest before averaging the rest — the same trimmed-mean approach used to
-// keep a couple of outlier trials from swinging a whole session's z-score.
-// The trimming is shown, not hidden: the ladder below marks exactly which
-// two trials got dropped and why, in keeping with the app's own "auditable,
-// not black-box" stance on the regression and forecast panels.
-const RT_TRIALS = 5;
-const RT_TRIM = 1; // drop this many from each end (fastest + slowest)
+// A single tap has meaningful trial-to-trial variance, so MIRROR keeps seven
+// observations and uses their median as a robust central estimate. Every trial
+// remains visible and contributes to the result; none is labeled as noise.
+const RT_TRIALS = 7;
 
-function trimmedAverage(trials) {
+function medianSummary(trials) {
   const sorted = [...trials].sort((a, b) => a - b);
-  const kept = sorted.slice(RT_TRIM, sorted.length - RT_TRIM);
-  const droppedLow = sorted.slice(0, RT_TRIM);
-  const droppedHigh = sorted.slice(sorted.length - RT_TRIM);
-  const avg = Math.round(mean(kept));
-  return { avg, kept, droppedLow, droppedHigh };
+  return { median: sorted[Math.floor(sorted.length / 2)], sorted };
 }
 
 function ReactionTimeTest({ onComplete }) {
@@ -553,7 +543,7 @@ function ReactionTimeTest({ onComplete }) {
         setTimeout(() => {
           setPhase("settling");
           setTimeout(() => {
-            setSummary(trimmedAverage(nextTrials));
+            setSummary(medianSummary(nextTrials));
             setPhase("done");
             cue.success();
           }, 900);
@@ -568,7 +558,7 @@ function ReactionTimeTest({ onComplete }) {
     }
   };
 
-  const confirm = () => onComplete(summary.avg);
+  const confirm = () => onComplete(summary.median);
 
   return (
     <div className="rt-test">
@@ -576,7 +566,7 @@ function ReactionTimeTest({ onComplete }) {
         <AssessmentIntro
           title="Reaction time"
           duration="20 seconds"
-          what={`${RT_TRIALS} quick rounds — tap the instant the box turns green. The fastest and slowest rounds are dropped before averaging, so one mistimed tap won't skew your result.`}
+          what={`${RT_TRIALS} quick rounds — tap the instant the box turns green. MIRROR keeps every round and uses the median reaction time, a robust central estimate that is less sensitive to one unusual tap.`}
           tip="Keep your hand resting near the screen so you're not reaching for it each round."
           onBegin={begin}
         />
@@ -593,11 +583,11 @@ function ReactionTimeTest({ onComplete }) {
         {phase === "go" && <span>TAP NOW</span>}
         {phase === "tooSoon" && <span>Too soon — tap to retry</span>}
         {phase === "trialResult" && <span className="rt-value">{lastTrial} ms</span>}
-        {phase === "settling" && <span className="rt-settling-label">Trimming outliers&hellip;</span>}
+        {phase === "settling" && <span className="rt-settling-label">Calculating median&hellip;</span>}
         {phase === "done" && summary && (
           <div className="rt-final">
-            <span className="rt-final-label">TRIMMED AVERAGE</span>
-            <span className="rt-value">{summary.avg} ms</span>
+            <span className="rt-final-label">MEDIAN REACTION TIME</span>
+            <span className="rt-value">{summary.median} ms</span>
           </div>
         )}
       </div>
@@ -608,17 +598,7 @@ function ReactionTimeTest({ onComplete }) {
           {Array.from({ length: RT_TRIALS }).map((_, i) => {
             const has = i < trials.length;
             const val = trials[i];
-            // Determine drop/keep status by rank once trimming has run (matches by sorted
-            // position rather than raw value, so duplicate ms readings resolve correctly).
-            let status = "pending";
-            if (has) status = "logged";
-            if (summary && has) {
-              const rankedByOrigIndex = trials
-                .map((v, origIndex) => ({ v, origIndex }))
-                .sort((a, b) => a.v - b.v)
-                .findIndex(entry => entry.origIndex === i);
-              status = (rankedByOrigIndex < RT_TRIM || rankedByOrigIndex >= trials.length - RT_TRIM) ? "dropped" : "kept";
-            }
+            const status = has ? (summary ? "kept" : "logged") : "pending";
             return (
               <div key={i} className={`rt-pill rt-pill-${status} ${i === trialIndex && phase !== "done" ? "rt-pill-active" : ""}`}>
                 <span className="rt-pill-num">{i + 1}</span>
@@ -632,7 +612,7 @@ function ReactionTimeTest({ onComplete }) {
       {phase === "done" && summary && (
         <>
           <p className="rt-trim-note">
-            Fastest ({summary.droppedLow.join(", ")}ms) and slowest ({summary.droppedHigh.join(", ")}ms) trials dropped as motor-noise outliers — the average uses the remaining {summary.kept.length}.
+            Median across all {trials.length} logged trials. Every response is retained so the result stays auditable without deciding that a fast or slow tap was “noise.”
           </p>
           <button className="btn btn-primary" onClick={confirm}>
             Log result <ChevronRight size={16} />
@@ -643,13 +623,11 @@ function ReactionTimeTest({ onComplete }) {
   );
 }
 
-// ---------- Cognitive Battery: three clinically-grounded subtests ----------
-// Digit Span (verbal working memory — WAIS-style), Word List Recognition
-// (short-term verbal memory — the same principle ImPACT's word module uses),
-// and Corsi Block Tapping (visuospatial working memory). Testing three separate
-// memory systems matters because concussion doesn't degrade them uniformly —
-// showing "verbal intact, spatial degraded" is far more clinically meaningful
-// than one blended "memory score."
+// ---------- Cognitive Battery: three established task paradigms ----------
+// Digit Span, Word Recognition, and Corsi-style Spatial Span sample separate
+// cognitive systems. MIRROR stores the raw span values and recognition accuracy
+// so each trajectory can be compared with the person's own baseline rather than
+// presented as an arbitrary clinical-style 0–100 score.
 
 const DIGITS_POOL = "0123456789".split("");
 function generateDigitSequence(len) {
@@ -715,9 +693,7 @@ function DigitSpanTest({ onComplete }) {
 
   const finish = (finalSpan) => {
     setPhase("done");
-    // score 0-100, normalized against a typical adult span range of 4-9
-    const score = Math.round(Math.min(100, Math.max(0, ((finalSpan - 3) / 6) * 100)));
-    onComplete(score);
+    onComplete(finalSpan);
   };
 
   return (
@@ -726,7 +702,7 @@ function DigitSpanTest({ onComplete }) {
         <AssessmentIntro
           title="Digit span"
           duration="30 seconds"
-          what="A sequence of digits appears one at a time. Repeat it back in order — it grows by one digit each round until you miss twice. This is verbal working memory, the same principle behind standard clinical digit-span testing."
+          what="A sequence of digits appears one at a time. Repeat it back in order — it grows by one digit each round until you miss twice. MIRROR records your maximum correct span for personal-baseline tracking."
           tip="Say the digits silently to yourself as they appear — it helps more than watching alone."
           onBegin={start}
         />
@@ -812,7 +788,7 @@ function WordRecallTest({ onComplete }) {
         <AssessmentIntro
           title="Word recognition"
           duration="25 seconds"
-          what="Six words appear one at a time. Afterward, you'll pick every word you saw out of a longer list. This tests short-term verbal memory encoding and retrieval, separate from digit span."
+          what="Six words appear one at a time. Afterward, you'll pick every word you saw out of a longer list. This is a verbal recognition task, with accuracy tracked against your own baseline."
           tip="No need to memorize deliberately — just read each word as it appears."
           onBegin={start}
         />
@@ -883,8 +859,7 @@ function CorsiTest({ onComplete }) {
 
   const finish = (finalSpan) => {
     setPhase("done");
-    const score = Math.round(Math.min(100, Math.max(0, ((finalSpan - 2) / 6) * 100)));
-    onComplete(score);
+    onComplete(finalSpan);
   };
 
   React.useEffect(() => {
@@ -944,7 +919,7 @@ function CorsiTest({ onComplete }) {
 // environment may not grant. Tap-based capture needs no permissions and is
 // deterministic, at the cost of precision — which is disclosed to the user
 // rather than hidden behind a clean-looking number. This is explicitly a
-// prototype signal, not clinical HRV.
+// prototype pulse-variability proxy, not clinical HRV.
 const TARGET_TAPS = 12;
 
 function PulseStressTest({ onComplete }) {
@@ -991,7 +966,7 @@ function PulseStressTest({ onComplete }) {
         <AssessmentIntro
           title="Pulse & stress"
           duration="15 seconds"
-          what={`Place two fingers on your wrist or neck pulse point and tap in time with each heartbeat you feel, for about ${TARGET_TAPS} beats. This is a tap-timed proxy for heart rate and beat-to-beat variability — a prototype signal, not clinical HRV.`}
+          what={`Place two fingers on your wrist or neck pulse point and tap in time with each heartbeat you feel, for about ${TARGET_TAPS} beats. This estimates heart rate and pulse variability (proxy) — a prototype signal, not clinical HRV.`}
           tip="Sit still for a few seconds first so your pulse settles to a resting rate."
           onBegin={start}
         />
@@ -1019,7 +994,7 @@ function PulseStressTest({ onComplete }) {
         <div className="pulse-result">
           <div className="pulse-result-row"><span>Heart rate</span><strong>{result.heartRateBpm} bpm</strong></div>
           <div className="pulse-result-row"><span>Pulse variability (proxy)</span><strong>{result.hrvMs} ms</strong></div>
-          <p className="cog-sub" style={{ textAlign: "left" }}>Prototype signal, not clinical HRV — manual-tap timing tracked against your own baseline rather than absolute norms.</p>
+           <p className="cog-sub" style={{ textAlign: "left" }}>Prototype proxy, not clinical HRV — manual-tap timing is tracked against your own baseline rather than absolute norms.</p>
           <button className="btn btn-primary" onClick={confirm}>Log result <ChevronRight size={16} /></button>
         </div>
       )}
@@ -1313,8 +1288,8 @@ function WearableSync({ onComplete, baselineSessions }) {
       {phase === "done" && reading && (
         <div className="pulse-result">
           <div className="pulse-result-row"><span>Heart rate</span><strong>{reading.heartRateBpm} bpm</strong></div>
-          <div className="pulse-result-row"><span>Pulse variability</span><strong>{reading.hrvMs} ms</strong></div>
-          <p className="cog-sub" style={{ textAlign: "left" }}>Synced from {device.name}. Simulated for this prototype — no real device connection is made.</p>
+           <div className="pulse-result-row"><span>Pulse variability (proxy)</span><strong>{reading.hrvMs} ms</strong></div>
+           <p className="cog-sub" style={{ textAlign: "left" }}>Synced from {device.name}. This prototype reading is a pulse-variability proxy — no real device connection is made.</p>
           <button className="btn btn-primary" onClick={confirm}>Log result <ChevronRight size={16} /></button>
         </div>
       )}
@@ -1346,22 +1321,22 @@ function PulseStep({ onComplete, baselineSessions }) {
 
 function CognitiveBattery({ onComplete }) {
   const [sub, setSub] = useState(0); // 0 = digit span, 1 = word recall, 2 = corsi
-  const [scores, setScores] = useState({});
+  const [measurements, setMeasurements] = useState({});
 
   const subtests = [
-    { key: "digitSpanScore", label: "Digit Span", sub: "verbal working memory", Component: DigitSpanTest },
-    { key: "wordRecallScore", label: "Word Recognition", sub: "short-term verbal memory", Component: WordRecallTest },
-    { key: "corsiScore", label: "Spatial Span", sub: "visuospatial working memory", Component: CorsiTest },
+    { key: "digitSpan", label: "Digit Span", sub: "maximum correct span", Component: DigitSpanTest },
+    { key: "wordRecognitionAccuracy", label: "Word Recognition", sub: "recognition accuracy", Component: WordRecallTest },
+    { key: "spatialSpan", label: "Spatial Span", sub: "maximum correct span", Component: CorsiTest },
   ];
 
-  const handleSubComplete = (score) => {
+  const handleSubComplete = (measurement) => {
     const key = subtests[sub].key;
-    const nextScores = { ...scores, [key]: score };
-    setScores(nextScores);
+    const nextMeasurements = { ...measurements, [key]: measurement };
+    setMeasurements(nextMeasurements);
     if (sub + 1 < subtests.length) {
       setSub(sub + 1);
     } else {
-      onComplete(nextScores);
+      onComplete(nextMeasurements);
     }
   };
 
@@ -1376,6 +1351,7 @@ function CognitiveBattery({ onComplete }) {
       </div>
       <h3 className="battery-title">{current.label}</h3>
       <p className="battery-sub">{current.sub}</p>
+      {sub === 0 && <p className="battery-framing">Three established cognitive-task paradigms adapted for personal-baseline tracking.</p>}
       <current.Component onComplete={handleSubComplete} />
     </div>
   );
@@ -2096,11 +2072,42 @@ function TimelineScrubber({ enrichedSessions, viewedIndex, onScrub }) {
 // Best-effort — wrapped defensively so a storage failure (private browsing,
 // quota, disabled storage) degrades to "no autosave" rather than breaking the app.
 const STORAGE_KEY = "mirror_state_v1";
+function legacySpanValue(value, minimum) {
+  if (typeof value !== "number") return undefined;
+  if (value <= 12) return value;
+  return Math.round((value / 100) * 6 + minimum);
+}
+function normalizeSession(session) {
+  if (!session || typeof session !== "object") return session;
+  const {
+    digitSpanScore,
+    wordRecallScore,
+    corsiScore,
+    digitSpan,
+    wordRecognitionAccuracy,
+    spatialSpan,
+    ...rest
+  } = session;
+  return {
+    ...rest,
+    digitSpan: digitSpan ?? legacySpanValue(digitSpanScore, 3),
+    wordRecognitionAccuracy: wordRecognitionAccuracy ?? wordRecallScore,
+    spatialSpan: spatialSpan ?? legacySpanValue(corsiScore, 2),
+  };
+}
 function loadStoredState() {
   try {
     if (typeof window === "undefined" || !window.localStorage) return null;
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : null;
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (!parsed) return null;
+    return {
+      ...parsed,
+      sessions: Array.isArray(parsed.sessions) ? parsed.sessions.map(normalizeSession) : parsed.sessions,
+      inProgress: parsed.inProgress
+        ? { ...parsed.inProgress, draft: normalizeSession(parsed.inProgress.draft || {}) }
+        : parsed.inProgress,
+    };
   } catch (e) { return null; }
 }
 function saveStoredState(state) {
@@ -2269,20 +2276,20 @@ function symptomSet(headache, dizziness, nausea, lightSensitivity, noiseSensitiv
 
 function generateDemoSessions() {
   const baseline = [
-    { reactionTimeMs: 305, digitSpanScore: 65, wordRecallScore: 88, corsiScore: 62, heartRateBpm: 66, hrvMs: 58, sleepHours: 7.4, moodScore: 7, energyScore: 7, reflectionText: "", ...symptomSet(0, 0, 0, 0, 0, 0) },
-    { reactionTimeMs: 298, digitSpanScore: 68, wordRecallScore: 92, corsiScore: 60, heartRateBpm: 64, hrvMs: 61, sleepHours: 7.1, moodScore: 8, energyScore: 7, reflectionText: "Normal day, nothing to note.", ...symptomSet(1, 0, 0, 0, 0, 0) },
-    { reactionTimeMs: 312, digitSpanScore: 63, wordRecallScore: 85, corsiScore: 65, heartRateBpm: 67, hrvMs: 55, sleepHours: 7.6, moodScore: 7, energyScore: 8, reflectionText: "", ...symptomSet(0, 0, 0, 1, 0, 0) },
-    { reactionTimeMs: 300, digitSpanScore: 66, wordRecallScore: 90, corsiScore: 63, heartRateBpm: 65, hrvMs: 59, sleepHours: 7.3, moodScore: 8, energyScore: 8, reflectionText: "Felt sharp today, good practice.", ...symptomSet(0, 0, 0, 0, 0, 0) },
+    { reactionTimeMs: 305, digitSpan: 6, wordRecognitionAccuracy: 88, spatialSpan: 6, heartRateBpm: 66, hrvMs: 58, sleepHours: 7.4, moodScore: 7, energyScore: 7, reflectionText: "", ...symptomSet(0, 0, 0, 0, 0, 0) },
+    { reactionTimeMs: 298, digitSpan: 6, wordRecognitionAccuracy: 92, spatialSpan: 6, heartRateBpm: 64, hrvMs: 61, sleepHours: 7.1, moodScore: 8, energyScore: 7, reflectionText: "Normal day, nothing to note.", ...symptomSet(1, 0, 0, 0, 0, 0) },
+    { reactionTimeMs: 312, digitSpan: 6, wordRecognitionAccuracy: 85, spatialSpan: 6, heartRateBpm: 67, hrvMs: 55, sleepHours: 7.6, moodScore: 7, energyScore: 8, reflectionText: "", ...symptomSet(0, 0, 0, 1, 0, 0) },
+    { reactionTimeMs: 300, digitSpan: 6, wordRecognitionAccuracy: 90, spatialSpan: 6, heartRateBpm: 65, hrvMs: 59, sleepHours: 7.3, moodScore: 8, energyScore: 8, reflectionText: "Felt sharp today, good practice.", ...symptomSet(0, 0, 0, 0, 0, 0) },
   ];
   // injury day: sharp hit across cognition + cardiac, sleep disrupted, symptoms spike, mood/energy drop
-  const injury = { reactionTimeMs: 460, digitSpanScore: 40, wordRecallScore: 58, corsiScore: 34, heartRateBpm: 84, hrvMs: 32, sleepHours: 4.8, moodScore: 4, energyScore: 3, reflectionText: "Rough one. Foggy, headachy, just want to lie down in a dark room.", ...symptomSet(5, 4, 3, 4, 3, 5) };
+  const injury = { reactionTimeMs: 460, digitSpan: 5, wordRecognitionAccuracy: 58, spatialSpan: 3, heartRateBpm: 84, hrvMs: 32, sleepHours: 4.8, moodScore: 4, energyScore: 3, reflectionText: "Rough one. Foggy, headachy, just want to lie down in a dark room.", ...symptomSet(5, 4, 3, 4, 3, 5) };
   // recovery arc: reaction/verbal recover faster than spatial — the discordant case;
   // symptoms taper down but lag slightly behind the objective cognitive signals, and
   // mood/energy climb back gradually alongside them
   const recovery = [
-    { reactionTimeMs: 400, digitSpanScore: 48, wordRecallScore: 66, corsiScore: 36, heartRateBpm: 78, hrvMs: 38, sleepHours: 5.6, moodScore: 5, energyScore: 4, reflectionText: "Still tired and a bit foggy but slightly less than yesterday.", ...symptomSet(4, 3, 2, 3, 2, 4) },
-    { reactionTimeMs: 355, digitSpanScore: 56, wordRecallScore: 75, corsiScore: 38, heartRateBpm: 73, hrvMs: 45, sleepHours: 6.3, moodScore: 6, energyScore: 6, reflectionText: "Better. Headache mostly gone, focus improving.", ...symptomSet(2, 2, 1, 2, 1, 2) },
-    { reactionTimeMs: 320, digitSpanScore: 62, wordRecallScore: 84, corsiScore: 42, heartRateBpm: 69, hrvMs: 50, sleepHours: 6.9, moodScore: 7, energyScore: 7, reflectionText: "Feeling mostly like myself again today.", ...symptomSet(1, 1, 0, 1, 0, 1) },
+    { reactionTimeMs: 400, digitSpan: 5, wordRecognitionAccuracy: 66, spatialSpan: 3, heartRateBpm: 78, hrvMs: 38, sleepHours: 5.6, moodScore: 5, energyScore: 4, reflectionText: "Still tired and a bit foggy but slightly less than yesterday.", ...symptomSet(4, 3, 2, 3, 2, 4) },
+    { reactionTimeMs: 355, digitSpan: 6, wordRecognitionAccuracy: 75, spatialSpan: 4, heartRateBpm: 73, hrvMs: 45, sleepHours: 6.3, moodScore: 6, energyScore: 6, reflectionText: "Better. Headache mostly gone, focus improving.", ...symptomSet(2, 2, 1, 2, 1, 2) },
+    { reactionTimeMs: 320, digitSpan: 6, wordRecognitionAccuracy: 84, spatialSpan: 4, heartRateBpm: 69, hrvMs: 50, sleepHours: 6.9, moodScore: 7, energyScore: 7, reflectionText: "Feeling mostly like myself again today.", ...symptomSet(1, 1, 0, 1, 0, 1) },
   ];
   const all = [...baseline, injury, ...recovery];
   return all.map((s, i) => ({ day: i + 1, ...s }));
@@ -2386,9 +2393,9 @@ export default function MirrorApp() {
   const enrichedSessions = useMemo(() => {
     if (!hasBaseline) return sessions.map(s => ({ ...s, maxAbsZ: 0, status: computeStatus(0) }));
     const rtBase = baselineSessions.map(s => s.reactionTimeMs);
-    const digitBase = baselineSessions.map(s => s.digitSpanScore);
-    const wordBase = baselineSessions.map(s => s.wordRecallScore);
-    const corsiBase = baselineSessions.map(s => s.corsiScore);
+    const digitBase = baselineSessions.map(s => s.digitSpan);
+    const wordBase = baselineSessions.map(s => s.wordRecognitionAccuracy);
+    const corsiBase = baselineSessions.map(s => s.spatialSpan);
     const hrBase = baselineSessions.map(s => s.heartRateBpm);
     const hrvBase = baselineSessions.map(s => s.hrvMs);
     const sleepBase = baselineSessions.map(s => s.sleepHours);
@@ -2396,9 +2403,9 @@ export default function MirrorApp() {
     const energyBase = baselineSessions.map(s => s.energyScore ?? 6);
     return sessions.map((s) => {
       const zRt = zScore(s.reactionTimeMs, rtBase);
-      const zDigit = -zScore(s.digitSpanScore, digitBase); // lower score = worse, flip sign
-      const zWord = -zScore(s.wordRecallScore, wordBase);
-      const zCorsi = -zScore(s.corsiScore, corsiBase);
+      const zDigit = -zScore(s.digitSpan, digitBase); // lower span = worse, flip sign
+      const zWord = -zScore(s.wordRecognitionAccuracy, wordBase);
+      const zCorsi = -zScore(s.spatialSpan, corsiBase); // lower span = worse, flip sign
       const zHr = zScore(s.heartRateBpm, hrBase); // elevated resting HR = concerning, no flip
       const zHrv = -zScore(s.hrvMs, hrvBase); // reduced variability = concerning, flip
       const zSleep = -zScore(s.sleepHours, sleepBase);
@@ -2480,12 +2487,12 @@ export default function MirrorApp() {
 
   const injectDeviation = () => {
     // simulate a synthetic "concussion day" for demo purposes
-    const fallback = { reactionTimeMs: 420, digitSpanScore: 65, wordRecallScore: 90, corsiScore: 60, heartRateBpm: 68, hrvMs: 55, sleepHours: 7.2, moodScore: 7, energyScore: 7 };
+    const fallback = { reactionTimeMs: 420, digitSpan: 6, wordRecognitionAccuracy: 90, spatialSpan: 6, heartRateBpm: 68, hrvMs: 55, sleepHours: 7.2, moodScore: 7, energyScore: 7 };
     const base = baselineSessions.length ? baselineSessions : [fallback];
     const rtM = mean(base.map(s => s.reactionTimeMs));
-    const digitM = mean(base.map(s => s.digitSpanScore));
-    const wordM = mean(base.map(s => s.wordRecallScore));
-    const corsiM = mean(base.map(s => s.corsiScore));
+    const digitM = mean(base.map(s => s.digitSpan));
+    const wordM = mean(base.map(s => s.wordRecognitionAccuracy));
+    const corsiM = mean(base.map(s => s.spatialSpan));
     const hrM = mean(base.map(s => s.heartRateBpm));
     const hrvM = mean(base.map(s => s.hrvMs));
     const sleepM = mean(base.map(s => s.sleepHours));
@@ -2494,9 +2501,9 @@ export default function MirrorApp() {
     const synthetic = {
       day: day + 1,
       reactionTimeMs: Math.round(rtM * 1.18),
-      digitSpanScore: Math.round(digitM * 0.8),
-      wordRecallScore: Math.round(wordM * 0.85),
-      corsiScore: Math.round(corsiM * 0.78),
+      digitSpan: Math.max(3, Math.round(digitM * 0.8)),
+      wordRecognitionAccuracy: Math.round(wordM * 0.85),
+      spatialSpan: Math.max(2, Math.round(corsiM * 0.78)),
       heartRateBpm: Math.round(hrM * 1.14),
       hrvMs: Math.round(hrvM * 0.7),
       sleepHours: Math.round((sleepM * 0.72) * 10) / 10,
@@ -3150,6 +3157,7 @@ const css = `
 .battery-pip.done { background: #2DD4BF; opacity: 0.4; }
 .battery-title { font-family: 'Space Grotesk', sans-serif; font-size: 18px; margin: 0 0 2px; }
 .battery-sub { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #6B7785; margin: 0 0 18px; text-transform: lowercase; }
+.battery-framing { font-size: 12px; color: #AAB6C3; line-height: 1.5; margin: -8px 0 18px; max-width: 520px; }
 
 .cog-test { display: flex; flex-direction: column; align-items: center; gap: 16px; }
 .cog-intro p { color: #9AA5B1; font-size: 14px; text-align: center; max-width: 360px; margin: 0; }

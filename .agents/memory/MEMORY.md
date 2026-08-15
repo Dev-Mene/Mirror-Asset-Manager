@@ -1,1 +1,2 @@
 - [Hack for Humanity positioning](mirror-humanity.md) — lead with human support, privacy, explainability, and consentful handoff rather than more dashboard density.
+- [Measurement trust](measurement-trust.md) — MIRROR uses raw cognitive measures, median reaction time, and proxy language instead of clinical-style scores.
